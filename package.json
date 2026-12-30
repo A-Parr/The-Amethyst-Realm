@@ -1,5 +1,5 @@
 {
-  "name":"the-amethyst-realm","version":"1.0.0","private":true,"type":"module",
+  "name":"the-amethyst-realm","version":"1.1.0","private":true,"type":"module",
   "engines":{"node":">=22.13.0"},
   "scripts":{"start":"node index.js","test":"node --test","check":"node --check index.js"},
   "dependencies":{"discord.js":"^14.19.3","dotenv":"^16.5.0"}

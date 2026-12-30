@@ -1,5 +1,11 @@
 import { DatabaseSync } from 'node:sqlite';
 import { randomInt } from 'node:crypto';
+// Explicit allowlist; keep the legacy single-server variable supported.
+export function parseGuildIds(single='', multiple=''){
+ const ids=[...new Set([single,multiple].join(',').split(/[,\s]+/).filter(Boolean))];
+ if(!ids.length||ids.some(id=>!/^\d{17,20}$/.test(id)))throw Error('Set GUILD_ID or GUILD_IDS to valid Discord server IDs.');
+ return new Set(ids);
+}
 export const creatures = {
   moonfox: {name:'Moonfox',emoji:'🦊',power:5,guard:3},
   mistowl: {name:'Mist Owl',emoji:'🦉',power:4,guard:4},

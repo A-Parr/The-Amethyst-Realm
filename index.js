@@ -3,9 +3,10 @@ import { Client,GatewayIntentBits,SlashCommandBuilder,PermissionFlagsBits,EmbedB
 import {mkdirSync} from 'node:fs';
 import {join} from 'node:path';
 import {randomInt,randomUUID} from 'node:crypto';
-import {openStore,creatures,items,level,nextXP,duration} from './core.js';
-const token=process.env.DISCORD_TOKEN,guildId=process.env.GUILD_ID;
-if(!token||!guildId)throw Error('Set DISCORD_TOKEN and GUILD_ID in environment variables.');
+import {openStore,creatures,items,level,nextXP,duration,parseGuildIds} from './core.js';
+const token=process.env.DISCORD_TOKEN;
+if(!token)throw Error('Set DISCORD_TOKEN in environment variables.');
+const guildIds=parseGuildIds(process.env.GUILD_ID,process.env.GUILD_IDS);
 const dir=process.env.DATA_DIR||'./data';mkdirSync(dir,{recursive:true});const store=openStore(join(dir,'realm.sqlite'));
 const {player,set,run,get,all,setting}=store;
 const client=new Client({intents:[GatewayIntentBits.Guilds,GatewayIntentBits.GuildMessages,GatewayIntentBits.GuildVoiceStates]});
@@ -163,14 +164,28 @@ async function handleComponent(i){
  if(x.kind==='three'){if(x.tiles[q])throw Error('Tile already taken.');x.tiles[q]='X';if(wins(x.tiles))return endGame(i,id,x,true,'You made three in a row!');const free=x.tiles.flatMap((v,j)=>v?[]:[j]);if(!free.length)return endGame(i,id,x,false,'A friendly draw!');x.tiles[free[randomInt(free.length)]]='O';if(wins(x.tiles))return endGame(i,id,x,false,'The realm made three in a row.');if(x.tiles.every(Boolean))return endGame(i,id,x,false,'A friendly draw!');prompt='Your turn!';}
  return i.update({embeds:[embed('Realm minigame',prompt)],components:board(id,x)});
 }
+const registering=new Set();
+async function registerGuild(id){
+ if(!guildIds.has(id)||registering.has(id))return false;
+ registering.add(id);
+ try{
+  const guild=await client.guilds.fetch(id);
+  await guild.commands.set([realm.toJSON(),admin.toJSON(),play.toJSON()]);
+  console.log('Realm commands registered for guild '+id+' ('+guild.name+').');
+  return true;
+ }catch(e){
+  console.error('Realm registration failed for guild '+id+': '+e.message);
+  return false;
+ }finally{registering.delete(id);}
+}
 client.once(Events.ClientReady,async c=>{
- try{const guild=await c.guilds.fetch(guildId);await guild.commands.set([realm.toJSON(),admin.toJSON(),play.toJSON()]);
- console.log('Realm online as '+c.user.tag+'; commands registered.');
- }catch(e){console.error('Registration failed',e);process.exitCode=1;client.destroy();}
+ console.log('Realm online as '+c.user.tag+'; '+guildIds.size+' approved guild(s).');
+ for(const id of guildIds)await registerGuild(id);
 });
-client.on(Events.MessageCreate,m=>{if(m.guildId===guildId&&!m.author.bot){try{store.trackText(m.guildId,m.author.id);}catch(e){console.error(e);}}});
+client.on(Events.GuildCreate,g=>{if(guildIds.has(g.id))registerGuild(g.id).catch(console.error);});
+client.on(Events.MessageCreate,m=>{if(guildIds.has(m.guildId)&&!m.author.bot){try{store.trackText(m.guildId,m.author.id);}catch(e){console.error(e);}}});
 client.on(Events.InteractionCreate,async i=>{
- if(i.guildId!==guildId)return;
+ if(!guildIds.has(i.guildId))return;
  try{if(i.isChatInputCommand()){
  const n=i.options.getSubcommand();if(i.commandName==='realm')await handleRealm(i,n);else if(i.commandName==='realm-admin')await handleAdmin(i,n);else if(i.commandName==='realm-play')await startGame(i,n);
  }else if(i.isButton()||i.isModalSubmit())await handleComponent(i);
@@ -180,11 +195,13 @@ let running=false;
 async function tick(){
  if(running||!client.isReady())return;running=true;
  try{
- const guild=client.guilds.cache.get(guildId);
- if(guild)for(const v of guild.voiceStates.cache.values()){const m=v.member;if(!m||m.user.bot||!v.channelId||v.channelId===guild.afkChannelId||v.selfDeaf||v.serverDeaf)continue;
- const others=[...v.channel.members.values()].filter(a=>!a.user.bot&&!a.voice.selfDeaf&&!a.voice.serverDeaf);if(others.length>=2)store.trackVoice(guildId,m.id);}
- for(const x of all('SELECT * FROM temporary WHERE expires<=?',Date.now())){try{const g=await client.guilds.fetch(x.g);let m=await g.members.fetch(x.u).catch(e=>{if(e.code===10007)return null;throw e;});if(m)await m.roles.remove(x.role,'Realm temporary role expired');run('DELETE FROM temporary WHERE g=? AND u=? AND role=?',x.g,x.u,x.role);}catch(e){console.error('Temporary role expiry',e);}}
- for(const x of all("SELECT * FROM giveaways WHERE status='active' AND ends<=?",Date.now()))try{await finishGiveaway(x);}catch(e){console.error('Giveaway finish',e);}
+ for(const guildId of guildIds){
+  const guild=client.guilds.cache.get(guildId);
+  if(guild)for(const v of guild.voiceStates.cache.values()){const m=v.member;if(!m||m.user.bot||!v.channelId||v.channelId===guild.afkChannelId||v.selfDeaf||v.serverDeaf)continue;
+   const others=[...v.channel.members.values()].filter(a=>!a.user.bot&&!a.voice.selfDeaf&&!a.voice.serverDeaf);if(others.length>=2)store.trackVoice(guildId,m.id);}
+ }
+ for(const x of all('SELECT * FROM temporary WHERE expires<=?',Date.now())){if(!guildIds.has(x.g))continue;try{const g=await client.guilds.fetch(x.g);let m=await g.members.fetch(x.u).catch(e=>{if(e.code===10007)return null;throw e;});if(m)await m.roles.remove(x.role,'Realm temporary role expired');run('DELETE FROM temporary WHERE g=? AND u=? AND role=?',x.g,x.u,x.role);}catch(e){console.error('Temporary role expiry',e);}}
+ for(const x of all("SELECT * FROM giveaways WHERE status='active' AND ends<=?",Date.now())){if(!guildIds.has(x.g))continue;try{await finishGiveaway(x);}catch(e){console.error('Giveaway finish',e);}}
  for(const [id,x] of sessions)if(x.ends<Date.now())sessions.delete(id);
  }finally{running=false;}
 }
