@@ -1,7 +1,7 @@
 import 'dotenv/config';
 import {securityCommand,installSecurity} from './security.js';
 import {installAscension,rewardCommand,backupCommand} from './ascension.js';
-import { Client,GatewayIntentBits,SlashCommandBuilder,PermissionFlagsBits,EmbedBuilder,ActionRowBuilder,ButtonBuilder,ButtonStyle,ModalBuilder,TextInputBuilder,TextInputStyle,MessageFlags,Events } from 'discord.js';
+import { Client,GatewayIntentBits,ChannelType,SlashCommandBuilder,PermissionFlagsBits,EmbedBuilder,ActionRowBuilder,ButtonBuilder,ButtonStyle,ModalBuilder,TextInputBuilder,TextInputStyle,MessageFlags,Events } from 'discord.js';
 import {mkdirSync} from 'node:fs';
 import {join} from 'node:path';
 import {randomInt,randomUUID} from 'node:crypto';
@@ -42,9 +42,9 @@ sub(realm,'use','Use an adventure item',s=>choice(s,'item','Item',Object.entries
 sub(realm,'inventory','View your collected items');
 sub(realm,'market','View server reward roles');
 sub(realm,'redeem','Redeem a server reward role',s=>str(s,'name','Exact reward name'));
-sub(realm,'tracking','Opt in or out of activity tracking',s=>choice(s,'mode','Enable or disable participation',[['Opt in','on'],['Opt out and erase activity','off']]));
+sub(realm,'tracking','Manage your activity privacy',s=>choice(s,'mode','Choose your tracking preference',[['Opt in','on'],['Opt out and erase activity','off'],['Follow server default','default'],['Check status','status']]));
 sub(realm,'rank','View your text and voice stats');
-sub(realm,'leaderboard','View opted-in community activity',s=>choice(s,'type','Ranking type',[['Text','text_xp'],['Voice','voice_xp']]));
+sub(realm,'leaderboard','View participating community activity',s=>choice(s,'type','Ranking type',[['Text','text_xp'],['Voice','voice_xp']]));
 sub(realm,'duel','Invite another member to a friendly contest',s=>usr(s));
 sub(realm,'evolution','See your familiar evolution and next stage');
 sub(realm,'evolve','Evolve your familiar using adventure levels and shards');
@@ -52,6 +52,11 @@ sub(realm,'quests','View daily quests');
 sub(realm,'quest-claim','Collect completed quest rewards');
 sub(realm,'achievements','View your achievement progress');
 const admin=new SlashCommandBuilder().setName('realm-admin').setDescription('Configure the realm and run staff tools').setDefaultMemberPermissions(PermissionFlagsBits.ManageGuild);
+admin.addSubcommandGroup(g=>g.setName('tracking').setDescription('Manage the server activity tracking default')
+ .addSubcommand(s=>s.setName('enable').setDescription('Enable automatic activity tracking and post a privacy notice')
+  .addChannelOption(o=>o.setName('channel').setDescription('Member-visible channel for the privacy notice').addChannelTypes(ChannelType.GuildText,ChannelType.GuildAnnouncement).setRequired(true)))
+ .addSubcommand(s=>s.setName('disable').setDescription('Disable automatic tracking; individual opt-ins remain active'))
+ .addSubcommand(s=>s.setName('status').setDescription('View server tracking defaults and stored preferences')));
 sub(admin,'xp-rate','Set activity XP per eligible minute',s=>num(choice(s,'type','Activity type',[['Text','text_rate'],['Voice','voice_rate']]),'amount','XP',1,100));
 sub(admin,'shards','Adjust a player balance',s=>num(choice(usr(s),'action','Adjustment',[['Give','give'],['Remove','remove']]),'amount','Shards'));
 sub(admin,'market-add','Create a role reward',s=>role(num(str(s,'name','Reward name'),'cost','Shard cost')));
@@ -116,14 +121,40 @@ async function handleRealm(i,n){
  case 'inventory':return reply(i,'Your satchel',all('SELECT item,qty FROM inventory WHERE g=? AND u=? AND qty>0',g,u).map(x=>items[x.item]?.name+' × '+x.qty).join('\n')||'Nothing collected yet.');
  case 'market':return reply(i,'Community market',all('SELECT name,cost FROM shop WHERE g=? ORDER BY cost LIMIT 30',g).map(x=>x.name+' • '+x.cost+' shards').join('\n')||'No rewards are listed yet.');
  case 'redeem':{await i.deferReply(ep);const x=get('SELECT * FROM shop WHERE g=? AND name=?',g,s('name'));if(!x)throw Error('Reward not found.');const r=await i.guild.roles.fetch(x.role),m=await i.guild.members.fetch(u);if(!r)throw Error('Reward role no longer exists.');const fake={...i,guild:i.guild,user:i.guild.ownerId===u?i.user:{id:i.guild.ownerId},member:i.member};ensureRole(fake,r,null,true);if(m.roles.cache.has(r.id))throw Error('You already have this role.');store.tx(()=>{const balance=player(g,u).gems;if(balance<x.cost)throw Error('Not enough shards.');set(g,u,'gems',balance-x.cost);});try{await m.roles.add(r,'Realm market reward');}catch(e){set(g,u,'gems',player(g,u).gems+x.cost);throw e;}return i.editReply('Redeemed '+x.name+'!');}
- case 'tracking':{const on=s('mode')==='on';if(!on){for(const k of ['text_xp','voice_xp','minutes','messages','last_text'])set(g,u,k,0);}set(g,u,'tracking',on?1:0);return reply(i,'Activity privacy',on?'Opted in. Message counts and eligible voice minutes earn XP. No message text is stored.':'Opted out; your recorded activity has been erased.');}
+ case 'tracking':{
+  const mode=s('mode'),t=mode==='status'?store.trackingStatus(g,u):store.setTracking(g,u,mode);
+  const pref=t.mode===1?'Explicit opt-in':t.mode===-1?'Explicit opt-out':t.mode===-2?'Private legacy preference':'Follow server default';
+  return reply(i,'Activity privacy','Tracking: **'+(t.active?'ON':'OFF')+'**\nPreference: '+pref+'\nServer default: '+(t.automatic?'ON':'OFF')+(mode==='off'?'\nYour recorded activity has been erased.':'')+'\nOnly message counts and eligible voice minutes are recorded, never message bodies or audio.');
+ }
  case 'rank':return asc.rank(i);
  case 'evolve':case 'evolution':case 'quests':case 'quest-claim':case 'achievements':return asc.progression(i,n);
- case 'leaderboard':{const k=s('type');const a=all('SELECT u,'+k+' AS xp FROM players WHERE g=? AND tracking=1 ORDER BY xp DESC,u LIMIT 10',g);return reply(i,'Activity leaderboard',a.map((x,j)=>(j+1)+'. <@'+x.u+'> • '+x.xp+' XP').join('\n')||'No opted-in members yet.');}
+ case 'leaderboard':{const k=s('type');const a=store.leaderboard(g,k);return reply(i,'Activity leaderboard',a.map((x,j)=>(j+1)+'. <@'+x.u+'> • '+x.xp+' XP').join('\n')||'No participating members yet.');}
  case 'duel':{const target=member();if(target.bot||target.id===u)throw Error('Choose another human member.');const id=randomUUID();sessions.set(id,{kind:'duel',owner:u,target:target.id,g,ends:Date.now()+120000});return i.reply({content:'<@'+target.id+'>, a friendly magical contest invitation from <@'+u+'>. Accept only if you want to play.',allowedMentions:{users:[target.id]},components:[row(btn('r:'+id+':accept','Accept',ButtonStyle.Success),btn('r:'+id+':decline','Decline'))]});}
  }
 }
+const trackingChanges=new Set();
+async function handleTrackingAdmin(i,n){
+ requirePerm(i,PermissionFlagsBits.ManageGuild);const g=i.guildId;
+ if(n==='status'){
+  const t=store.trackingSummary(g);
+  return reply(i,'Server activity tracking','Automatic tracking: **'+(t.automatic?'ON':'OFF')+'**\nExplicit opt-ins: '+t.manual+'\nStored default-followers: '+t.following+'\nExplicit opt-outs: '+t.optedOut+'\nProtected legacy records: '+t.legacy+'\nOnly stored records are counted. Eligible new members follow the server default. Individual opt-outs override it.');
+ }
+ if(trackingChanges.has(g))throw Error('A tracking setting change is in progress.');
+ if(n==='disable'){store.setTrackingDefault(g,false);return reply(i,'Server tracking disabled','Automatic tracking is OFF. Explicit opt-ins remain active. XP is preserved; default-following members stop earning XP and are hidden from rankings.');}
+ if(n!=='enable')throw Error('Unknown tracking action.');
+ if(store.trackingDefault(g))return reply(i,'Server tracking','Automatic tracking is already ON.');
+ const c=i.options.getChannel('channel');
+ if(!c||c.guildId!==g||!c.isTextBased()||c.isThread()||typeof c.send!=='function')throw Error('Choose a member-visible server text channel.');
+ trackingChanges.add(g);
+ try{
+  await i.deferReply(ep);
+  await c.send({content:'**The Amethyst Realm: Activity Tracking**\nThis server is enabling automatic message and eligible voice activity XP. The bot records counts, XP and voice minutes, not message content or audio. Rankings are visible to members who use the leaderboard. Participation is optional. Use `/realm tracking mode:Opt out and erase activity` at any time to stop tracking and clear your activity totals. Use `/realm tracking` to check status or choose your preference. Existing private legacy records stay private until their members choose otherwise.',allowedMentions:{parse:[]}});
+  store.setTrackingDefault(g,true);
+  return i.editReply('Automatic tracking is ON for this server. Notice posted in <#'+c.id+'>. Individual opt-outs and protected legacy records remain private. XP starts with future eligible activity only.');
+ }finally{trackingChanges.delete(g);}
+}
 async function handleAdmin(i,n){
+ if(i.options.getSubcommandGroup(false)==='tracking')return handleTrackingAdmin(i,n);
  requirePerm(i,PermissionFlagsBits.ManageGuild);const g=i.guildId,s=k=>i.options.getString(k),a=k=>i.options.getInteger(k),u=i.options.getUser('member'),r=i.options.getRole('role');
  switch(n){
  case 'xp-rate':setting(g,s('type'),String(a('amount')));return reply(i,'Rate saved','New activity rate: '+a('amount')+' XP.');

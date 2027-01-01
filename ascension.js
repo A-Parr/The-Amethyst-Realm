@@ -35,13 +35,13 @@ export function installAscension(store){
  async function sync(member){
   if(!member||member.user.bot)return 0;const g=member.guild,key=g.id+':'+member.id;if(running.has(key))return 0;
   const earned=a.earned(g.id,member.id).filter(r=>!member.roles.cache.has(r.role));if(!earned.length)return 0;
-  running.add(key);try{let count=0;for(const x of earned){const r=g.roles.cache.get(x.role);if(cosmetic(g,r)&&member.manageable){try{await member.roles.add(r,'Realm opt-in activity level reward');count++;}catch(e){console.warn('Realm reward role failed',e.message);}}}return count;}finally{running.delete(key);}
+  running.add(key);try{let count=0;for(const x of earned){if(!store.isTracking(g.id,member.id))break;const r=g.roles.cache.get(x.role);if(cosmetic(g,r)&&member.manageable){try{await member.roles.add(r,'Realm activity level reward');count++;}catch(e){console.warn('Realm reward role failed',e.message);}}}return count;}finally{running.delete(key);}
  }
  async function reward(i){const n=i.options.getSubcommand(),g=i.guild,id=g.id;
   if(n==='list')return say(i,a.rewards(id).map(r=>(r.kind==='text'?'Text':'Voice')+' level '+r.level+' → <@&'+r.role+'>').join('\n').slice(0,1900)||'No level rewards configured.');
-  if(n==='sync'){if(!store.player(id,i.user.id).tracking)throw Error('Opt in with /realm tracking first.');await i.deferReply(ep);const m=await g.members.fetch({user:i.user.id,force:true});return i.editReply('Awarded '+await sync(m)+' new eligible cosmetic role(s).');}
+  if(n==='sync'){if(!store.isTracking(id,i.user.id))throw Error('Opt in with /realm tracking first.');await i.deferReply(ep);const m=await g.members.fetch({user:i.user.id,force:true});return i.editReply('Awarded '+await sync(m)+' new eligible cosmetic role(s).');}
   owner(i);const k=i.options.getString('type'),l=i.options.getInteger('level'),r=i.options.getRole('role');
-  if(n==='add'){await g.channels.fetch();if(!cosmetic(g,r))throw Error('Use a manageable cosmetic role with no server permissions or channel permission grants.');if(a.rewards(id).length>=100)throw Error('Reward limit reached.');store.run('INSERT OR IGNORE INTO level_rewards VALUES(?,?,?,?)',id,k,l,r.id);return say(i,'Level reward saved. Eligible opted-in members receive it when they next earn XP or run /realm-rewards sync.');}
+  if(n==='add'){await g.channels.fetch();if(!cosmetic(g,r))throw Error('Use a manageable cosmetic role with no server permissions or channel permission grants.');if(a.rewards(id).length>=100)throw Error('Reward limit reached.');store.run('INSERT OR IGNORE INTO level_rewards VALUES(?,?,?,?)',id,k,l,r.id);return say(i,'Level reward saved. Eligible participating members receive it when they next earn XP or run /realm-rewards sync.');}
   store.run('DELETE FROM level_rewards WHERE g=? AND kind=? AND level=? AND role=?',id,k,l,r.id);return say(i,'Reward rule removed. Existing roles were not removed.');
  }
  async function rank(i){const p=a.rank(i.guildId,i.user.id);if(!p)return say(i,'Tracking is off. Use /realm tracking to opt in.');const name=i.member?.displayName||i.user.username;

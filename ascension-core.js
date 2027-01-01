@@ -31,8 +31,8 @@ export function openAscension(s){
   if(reward)s.set(g,u,'gems',s.player(g,u).gems+reward);return reward;
  });}
  const achievementList=(g,u)=>achievements.map(a=>({...a,progress:s.get('SELECT count FROM achievement_progress WHERE g=? AND u=? AND kind=?',g,u,a.id)?.count??0}));
- const rank=(g,u)=>{const p=s.player(g,u);if(!p.tracking)return null;return {...p,textRank:1+s.get('SELECT COUNT(*) AS n FROM players WHERE g=? AND tracking=1 AND text_xp>?',g,p.text_xp).n,voiceRank:1+s.get('SELECT COUNT(*) AS n FROM players WHERE g=? AND tracking=1 AND voice_xp>?',g,p.voice_xp).n}};
+ const rank=(g,u)=>{const p=s.player(g,u);if(!s.isTracking(g,u))return null;return {...p,textRank:1+s.activeCountAbove(g,'text_xp',p.text_xp),voiceRank:1+s.activeCountAbove(g,'voice_xp',p.voice_xp)}};
  const rewards=(g)=>s.all('SELECT kind,level,role FROM level_rewards WHERE g=? ORDER BY kind,level',g);
- const earned=(g,u)=>{const p=s.player(g,u);if(!p.tracking)return [];return rewards(g).filter(r=>level(r.kind==='text'?p.text_xp:p.voice_xp)>=r.level);};
+ const earned=(g,u)=>{const p=s.player(g,u);if(!s.isTracking(g,u))return [];return rewards(g).filter(r=>level(r.kind==='text'?p.text_xp:p.voice_xp)>=r.level);};
  return {stage,record,evolve,questList,claimQuests,achievementList,rank,rewards,earned};
 }

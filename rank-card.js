@@ -19,7 +19,7 @@ export function renderRankCard({name,text_xp,voice_xp,textRank,voiceRank,message
  text('THE AMETHYST REALM',137,46,2,muted);text(name||'ADVENTURER',137,75,4,silver,30);
  const metric=(x,title,xp,rank,total,label)=>{round(x,147,438,220,16,rgb('4D3769'));round(x+2,149,434,216,15,dark);text(title,x+22,169,3,purple);text('#'+rank,x+328,169,3,silver,6);const l=level(xp),start=100*(l-1)**2,goal=nextXP(xp);text('LEVEL '+l,x+22,218,5,silver);const progress=Math.max(0,Math.min(1,(xp-start)/(goal-start)));round(x+22,270,394,18,8,rgb('3A2A52'));if(progress>0)round(x+22,270,Math.max(18,Math.round(394*progress)),18,8,purple);text((xp-start)+' / '+(goal-start)+' XP',x+22,299,2,muted);text(total+' '+label,x+22,333,2,silver);};
  metric(35,'TEXT ACTIVITY',text_xp,textRank,messages,'MESSAGES');metric(487,'VOICE ACTIVITY',voice_xp,voiceRank,minutes,'MINUTES');
- text('OPT-IN ACTIVITY  /  SERVER RANKINGS',36,381,2,muted);
+ text('ACTIVITY  /  SERVER RANKINGS',36,381,2,muted);
  const ih=Buffer.alloc(13);ih.writeUInt32BE(W,0);ih.writeUInt32BE(H,4);ih[8]=8;ih[9]=2;const raw=Buffer.alloc((W*3+1)*H);for(let y=0;y<H;y++)px.copy(raw,y*(W*3+1)+1,y*W*3,(y+1)*W*3);
  return Buffer.concat([Buffer.from([137,80,78,71,13,10,26,10]),chunk('IHDR',ih),chunk('IDAT',deflateSync(raw)),chunk('IEND',Buffer.alloc(0))]);
 }

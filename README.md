@@ -100,3 +100,19 @@ Create a cosmetic role in Discord, place it below the bot, and leave all role pe
 - /realm-backup delete id confirm:DELETE: deletes that snapshot only.
 
 Snapshots are separate per server (up to ten), stored in the persistent volume. Keep downloaded copies outside Railway. This is not a backup of chat messages, bot data, members or role assignments, and it is not an automatic rollback. Recovery creates missing roles with no permissions and missing supported channels with @everyone denied View Channel. Existing channels and roles are never overwritten. Announcement channels recover as text; unsupported channel types are skipped. Server owners must review all permissions, hierarchy and assignments manually. Keep alert-only security settings until tested.
+
+## v1.4 - Automatic server activity tracking
+
+Upgrade the existing repository with this package, retain its Railway volume and variables, and wait for deployment. Automatic tracking defaults to OFF in every server until an administrator enables it.
+
+- /realm-admin tracking enable channel: choose a member-visible text channel for a privacy notice. The bot sends the notice before enabling automatic tracking. If it cannot post, automatic tracking stays disabled. Manage Server permission is required.
+- /realm-admin tracking status: show the default and counts of stored member preferences (not an entire guild member census).
+- /realm-admin tracking disable: switch the automatic default off. Explicit opt-ins still track. XP is retained, and default-following members are hidden from the leaderboard while tracking is off.
+- /realm tracking: select Opt in, Opt out and erase activity, Follow server default, or Check status. An individual opt-out always overrides automatic tracking and clears only activity statistics. Previously awarded cosmetic roles are not automatically removed.
+- /realm rank and /realm leaderboard use the current effective tracking choice.
+
+When enabled, eligible human members with no explicit preference earn XP automatically from future activity, including future joins. No member list fetch or backfill is required. Bots, AFK voice channels, deafened members and voice channels with fewer than two eligible humans remain excluded. No message bodies or audio recordings are stored by this tracking system.
+
+**Migration privacy:** v1.3 did not distinguish an explicit opt-out from a member who never opted in; both had tracking=0. Existing records with that value are kept private during the one-time migration. Those members need to select Follow server default or Opt in once. New and previously unrecorded members automatically follow the server default. All other existing gameplay, XP, configuration and security records are retained.
+
+Post the privacy notice in a channel members (including future members) can read. Keep activity rewards cosmetic, and do not make mental-health support access depend on rankings.
