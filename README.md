@@ -116,3 +116,16 @@ When enabled, eligible human members with no explicit preference earn XP automat
 **Migration privacy:** v1.3 did not distinguish an explicit opt-out from a member who never opted in; both had tracking=0. Existing records with that value are kept private during the one-time migration. Those members need to select Follow server default or Opt in once. New and previously unrecorded members automatically follow the server default. All other existing gameplay, XP, configuration and security records are retained.
 
 Post the privacy notice in a channel members (including future members) can read. Keep activity rewards cosmetic, and do not make mental-health support access depend on rankings.
+
+## v1.5 - Level celebrations
+
+Create a text channel named #level-up-celebrations (and optionally #realm-rankings for rank commands). The bot must have View Channel and Send Messages in the celebration channel. Embed Links is optional; the bot falls back to plain text if unavailable.
+
+- /realm-admin celebrations setup channel: choose the celebration channel; frequency: Every level + milestones or Milestones only; visibility: Members must opt in (recommended) or Automatic unless private. Manage Server is required. A privacy notice must post successfully before configuration is saved.
+- /realm-admin celebrations status: view configuration.
+- /realm-admin celebrations disable: stop announcements, retain XP and privacy preferences.
+- /realm celebrations mode: Allow public celebrations, Keep celebrations private, Follow server default or Check status.
+
+Text and voice levels are separate. Milestones are 5, 10, 20, 30 and 50. A single announcement groups all milestones crossed in an XP award; no historical levels are announced. No notification mentions are sent. Members who opt out of activity tracking cannot receive public celebrations. Private celebration preferences have no effect on tracked XP or reward roles. Automatic mode can be enabled separately per server; opt-in mode is recommended for support communities. Announcements are best effort and are not replayed after failures or restarts.
+
+No changes to Railway variables, token or storage volume are needed.

@@ -1,6 +1,6 @@
 {
   "name": "the-amethyst-realm",
-  "version": "1.4.0",
+  "version": "1.5.0",
   "private": true,
   "type": "module",
   "engines": {
@@ -9,7 +9,7 @@
   "scripts": {
     "start": "node index.js",
     "test": "node --test",
-    "check": "node --check index.js && node --check security.js && node --check security-core.js && node --check ascension.js && node --check ascension-core.js && node --check rank-card.js && node --check core.js"
+    "check": "node --check index.js && node --check security.js && node --check security-core.js && node --check ascension.js && node --check ascension-core.js && node --check rank-card.js && node --check core.js && node --check celebration-core.js && node --check celebrations.js"
   },
   "dependencies": {
     "discord.js": "^14.19.3",

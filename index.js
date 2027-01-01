@@ -1,6 +1,7 @@
 import 'dotenv/config';
 import {securityCommand,installSecurity} from './security.js';
 import {installAscension,rewardCommand,backupCommand} from './ascension.js';
+import {installCelebrations} from './celebrations.js';
 import { Client,GatewayIntentBits,ChannelType,SlashCommandBuilder,PermissionFlagsBits,EmbedBuilder,ActionRowBuilder,ButtonBuilder,ButtonStyle,ModalBuilder,TextInputBuilder,TextInputStyle,MessageFlags,Events } from 'discord.js';
 import {mkdirSync} from 'node:fs';
 import {join} from 'node:path';
@@ -18,6 +19,7 @@ if(contentIntent)intents.push(GatewayIntentBits.MessageContent);
 const client=new Client({intents});
 const security=installSecurity(client,store,guildIds,{memberIntent,contentIntent});
 const asc=installAscension(store);
+const cheers=installCelebrations(store,client);
 const ep={flags:MessageFlags.Ephemeral}, color=0x9465c9;
 const embed=(title,description)=>new EmbedBuilder().setColor(color).setTitle(title).setDescription(description);
 const reply=(i,title,desc,priv=true)=>i.reply({embeds:[embed(title,desc)],...(priv?ep:{})});
@@ -51,12 +53,20 @@ sub(realm,'evolve','Evolve your familiar using adventure levels and shards');
 sub(realm,'quests','View daily quests');
 sub(realm,'quest-claim','Collect completed quest rewards');
 sub(realm,'achievements','View your achievement progress');
+sub(realm,'celebrations','Choose public or private level celebrations',s=>choice(s,'mode','Celebration privacy',[['Allow public celebrations','public'],['Keep celebrations private','private'],['Follow server default','default'],['Check status','status']]));
 const admin=new SlashCommandBuilder().setName('realm-admin').setDescription('Configure the realm and run staff tools').setDefaultMemberPermissions(PermissionFlagsBits.ManageGuild);
 admin.addSubcommandGroup(g=>g.setName('tracking').setDescription('Manage the server activity tracking default')
  .addSubcommand(s=>s.setName('enable').setDescription('Enable automatic activity tracking and post a privacy notice')
   .addChannelOption(o=>o.setName('channel').setDescription('Member-visible channel for the privacy notice').addChannelTypes(ChannelType.GuildText,ChannelType.GuildAnnouncement).setRequired(true)))
  .addSubcommand(s=>s.setName('disable').setDescription('Disable automatic tracking; individual opt-ins remain active'))
  .addSubcommand(s=>s.setName('status').setDescription('View server tracking defaults and stored preferences')));
+admin.addSubcommandGroup(g=>g.setName('celebrations').setDescription('Configure optional level celebrations')
+ .addSubcommand(s=>s.setName('setup').setDescription('Choose a celebration channel and privacy policy')
+  .addChannelOption(o=>o.setName('channel').setDescription('Member-visible celebration channel').addChannelTypes(ChannelType.GuildText,ChannelType.GuildAnnouncement).setRequired(true))
+  .addStringOption(o=>o.setName('frequency').setDescription('Which levels to celebrate').setRequired(true).addChoices({name:'Every level + milestones',value:'all'},{name:'Milestones only',value:'milestones'}))
+  .addStringOption(o=>o.setName('visibility').setDescription('Default privacy for public celebrations').setRequired(true).addChoices({name:'Members must opt in (recommended)',value:'opt-in'},{name:'Automatic unless private',value:'automatic'})))
+ .addSubcommand(s=>s.setName('disable').setDescription('Disable public level celebrations'))
+ .addSubcommand(s=>s.setName('status').setDescription('Show level celebration settings')));
 sub(admin,'xp-rate','Set activity XP per eligible minute',s=>num(choice(s,'type','Activity type',[['Text','text_rate'],['Voice','voice_rate']]),'amount','XP',1,100));
 sub(admin,'shards','Adjust a player balance',s=>num(choice(usr(s),'action','Adjustment',[['Give','give'],['Remove','remove']]),'amount','Shards'));
 sub(admin,'market-add','Create a role reward',s=>role(num(str(s,'name','Reward name'),'cost','Shard cost')));
@@ -127,6 +137,7 @@ async function handleRealm(i,n){
   return reply(i,'Activity privacy','Tracking: **'+(t.active?'ON':'OFF')+'**\nPreference: '+pref+'\nServer default: '+(t.automatic?'ON':'OFF')+(mode==='off'?'\nYour recorded activity has been erased.':'')+'\nOnly message counts and eligible voice minutes are recorded, never message bodies or audio.');
  }
  case 'rank':return asc.rank(i);
+ case 'celebrations':return cheers.member(i);
  case 'evolve':case 'evolution':case 'quests':case 'quest-claim':case 'achievements':return asc.progression(i,n);
  case 'leaderboard':{const k=s('type');const a=store.leaderboard(g,k);return reply(i,'Activity leaderboard',a.map((x,j)=>(j+1)+'. <@'+x.u+'> • '+x.xp+' XP').join('\n')||'No participating members yet.');}
  case 'duel':{const target=member();if(target.bot||target.id===u)throw Error('Choose another human member.');const id=randomUUID();sessions.set(id,{kind:'duel',owner:u,target:target.id,g,ends:Date.now()+120000});return i.reply({content:'<@'+target.id+'>, a friendly magical contest invitation from <@'+u+'>. Accept only if you want to play.',allowedMentions:{users:[target.id]},components:[row(btn('r:'+id+':accept','Accept',ButtonStyle.Success),btn('r:'+id+':decline','Decline'))]});}
@@ -155,6 +166,7 @@ async function handleTrackingAdmin(i,n){
 }
 async function handleAdmin(i,n){
  if(i.options.getSubcommandGroup(false)==='tracking')return handleTrackingAdmin(i,n);
+ if(i.options.getSubcommandGroup(false)==='celebrations')return cheers.admin(i,n);
  requirePerm(i,PermissionFlagsBits.ManageGuild);const g=i.guildId,s=k=>i.options.getString(k),a=k=>i.options.getInteger(k),u=i.options.getUser('member'),r=i.options.getRole('role');
  switch(n){
  case 'xp-rate':setting(g,s('type'),String(a('amount')));return reply(i,'Rate saved','New activity rate: '+a('amount')+' XP.');
@@ -228,7 +240,13 @@ client.once(Events.ClientReady,async c=>{
  for(const id of guildIds)await registerGuild(id);
 });
 client.on(Events.GuildCreate,g=>{if(guildIds.has(g.id))registerGuild(g.id).catch(console.error);});
-client.on(Events.MessageCreate,m=>{if(guildIds.has(m.guildId)&&!m.author.bot){try{if(store.trackText(m.guildId,m.author.id))asc.sync(m.member).catch(console.error);}catch(e){console.error(e);}}});
+function awardActivity(g,u,kind,member){
+ if(!store.isTracking(g,u))return;
+ const key=kind==='text'?'text_xp':'voice_xp',before=player(g,u)[key];
+ const awarded=kind==='text'?store.trackText(g,u):store.trackVoice(g,u);
+ if(awarded){const after=player(g,u)[key];cheers.enqueue(g,u,kind,before,after);asc.sync(member).catch(console.error);}
+}
+client.on(Events.MessageCreate,m=>{if(guildIds.has(m.guildId)&&!m.author.bot){try{awardActivity(m.guildId,m.author.id,'text',m.member);}catch(e){console.error(e);}}});
 client.on(Events.InteractionCreate,async i=>{
  if(!guildIds.has(i.guildId))return;
  try{if(i.isChatInputCommand()){
@@ -243,7 +261,7 @@ async function tick(){
  for(const guildId of guildIds){
   const guild=client.guilds.cache.get(guildId);
   if(guild)for(const v of guild.voiceStates.cache.values()){const m=v.member;if(!m||m.user.bot||!v.channelId||v.channelId===guild.afkChannelId||v.selfDeaf||v.serverDeaf)continue;
-   const others=[...v.channel.members.values()].filter(a=>!a.user.bot&&!a.voice.selfDeaf&&!a.voice.serverDeaf);if(others.length>=2&&store.trackVoice(guildId,m.id))asc.sync(m).catch(console.error);}
+   const others=[...v.channel.members.values()].filter(a=>!a.user.bot&&!a.voice.selfDeaf&&!a.voice.serverDeaf);if(others.length>=2)awardActivity(guildId,m.id,'voice',m);}
  }
  for(const x of all('SELECT * FROM temporary WHERE expires<=?',Date.now())){if(!guildIds.has(x.g))continue;try{const g=await client.guilds.fetch(x.g);let m=await g.members.fetch(x.u).catch(e=>{if(e.code===10007)return null;throw e;});if(m)await m.roles.remove(x.role,'Realm temporary role expired');run('DELETE FROM temporary WHERE g=? AND u=? AND role=?',x.g,x.u,x.role);}catch(e){console.error('Temporary role expiry',e);}}
  for(const x of all("SELECT * FROM giveaways WHERE status='active' AND ends<=?",Date.now())){if(!guildIds.has(x.g))continue;try{await finishGiveaway(x);}catch(e){console.error('Giveaway finish',e);}}
