@@ -1,3 +1,4 @@
+import {openCelebrations} from './celebration-core.js';
 import {level} from './core.js';
 export const stages=[{name:'Awakened',level:3,cost:50},{name:'Radiant',level:6,cost:125},{name:'Ascended',level:10,cost:250}];
 export const quests=[{id:'explore',name:'Woodland Wanderer',target:3,reward:30},{id:'win',name:'Crystal Champion',target:1,reward:20},{id:'daily',name:'Moonlit Gift',target:1,reward:10}];
@@ -31,8 +32,19 @@ export function openAscension(s){
   if(reward)s.set(g,u,'gems',s.player(g,u).gems+reward);return reward;
  });}
  const achievementList=(g,u)=>achievements.map(a=>({...a,progress:s.get('SELECT count FROM achievement_progress WHERE g=? AND u=? AND kind=?',g,u,a.id)?.count??0}));
- const rank=(g,u)=>{const p=s.player(g,u);if(!s.isTracking(g,u))return null;return {...p,textRank:1+s.activeCountAbove(g,'text_xp',p.text_xp),voiceRank:1+s.activeCountAbove(g,'voice_xp',p.voice_xp)}};
+ const rank=(g,u)=>{if(!s.isTracking(g,u))return null;const p=s.player(g,u);return {...p,textRank:1+s.activeCountAbove(g,'text_xp',p.text_xp),voiceRank:1+s.activeCountAbove(g,'voice_xp',p.voice_xp)}};
+ const celebrations=openCelebrations(s);
+ const rankView=(g,viewer,target)=>{
+  if(viewer===target){const p=rank(g,target);return p?{detail:'self',text_xp:p.text_xp,voice_xp:p.voice_xp,textRank:p.textRank,voiceRank:p.voiceRank,messages:p.messages,minutes:p.minutes}:null;}
+  // A lookup must never create a new player or expose an opted-out member's history.
+  if(!s.isTracking(g,target))return null;
+  const p=s.get('SELECT text_xp,voice_xp FROM players WHERE g=? AND u=?',g,target);
+  if(!p)return null;
+  const ranks={textRank:1+s.activeCountAbove(g,'text_xp',p.text_xp),voiceRank:1+s.activeCountAbove(g,'voice_xp',p.voice_xp)};
+  if(celebrations.preference(g,target)==='card')return {detail:'shared',...ranks,text_xp:p.text_xp,voice_xp:p.voice_xp};
+  return {detail:'rank-only',...ranks,textLevel:level(p.text_xp),voiceLevel:level(p.voice_xp)};
+ };
  const rewards=(g)=>s.all('SELECT kind,level,role FROM level_rewards WHERE g=? ORDER BY kind,level',g);
  const earned=(g,u)=>{const p=s.player(g,u);if(!s.isTracking(g,u))return [];return rewards(g).filter(r=>level(r.kind==='text'?p.text_xp:p.voice_xp)>=r.level);};
- return {stage,record,evolve,questList,claimQuests,achievementList,rank,rewards,earned};
+ return {stage,record,evolve,questList,claimQuests,achievementList,rank,rankView,rewards,earned};
 }

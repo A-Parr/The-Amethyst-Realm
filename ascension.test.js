@@ -44,3 +44,28 @@ test('rank card is valid RGB PNG with expected dimensions and scanlines',()=>{
  let p=8,idat=[];while(p<b.length){const n=b.readUInt32BE(p),type=b.toString('ascii',p+4,p+8);if(type==='IDAT')idat.push(b.subarray(p+8,p+8+n));p+=12+n;}
  assert.equal(inflateSync(Buffer.concat(idat)).length,(960*3+1)*420);
 });
+
+test('member rank lookups are read-only, server-scoped and privacy-limited',()=>{
+ const s=openStore(),a=openAscension(s);
+ s.setTrackingDefault('g',true);s.setTrackingDefault('other',true);
+ assert.equal(a.rankView('g','viewer','new'),null);
+ assert.equal(s.get('SELECT u FROM players WHERE g=? AND u=?','g','new'),undefined);
+ s.set('g','target','text_xp',620);s.set('g','target','voice_xp',120);s.set('g','target','messages',42);s.set('g','target','minutes',12);
+ s.set('g','higher','text_xp',900);s.set('other','target','text_xp',9000);
+ assert.deepEqual(a.rankView('g','viewer','target'),{detail:'rank-only',textRank:2,voiceRank:1,textLevel:3,voiceLevel:2});
+ const self=a.rankView('g','target','target');assert.equal(self.messages,42);assert.equal(self.minutes,12);assert.equal(self.text_xp,620);
+ s.run('INSERT INTO celebration_preferences VALUES(?,?,?)','g','target','card');
+ assert.deepEqual(a.rankView('g','viewer','target'),{detail:'shared',textRank:2,voiceRank:1,text_xp:620,voice_xp:120});
+ assert.equal(a.rankView('other','viewer','target').detail,'rank-only');
+ s.setTracking('g','target','off');assert.equal(a.rankView('g','viewer','target'),null);
+ assert.equal(a.rankView('other','viewer','target').textLevel,10);
+});
+test('limited lookup card ignores exact XP and raw totals',()=>{
+ const p={name:'Elsa',detail:'rank-only',textRank:2,voiceRank:1,textLevel:3,voiceLevel:2};
+ const a=renderRankCard(p);
+ assert.deepEqual(a,renderRankCard({...p,text_xp:620,voice_xp:120,messages:42,minutes:12}));
+ assert.equal(a.readUInt32BE(16),960);
+ const b=renderRankCard({name:'Elsa',detail:'shared',textRank:2,voiceRank:1,text_xp:620,voice_xp:120});
+ assert.deepEqual(b,renderRankCard({name:'Elsa',detail:'shared',textRank:2,voiceRank:1,text_xp:620,voice_xp:120,messages:42,minutes:12}));
+ assert.notDeepEqual(a,b);
+});

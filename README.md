@@ -133,3 +133,7 @@ No changes to Railway variables, token or storage volume are needed.
 
 ## v1.6 - Graphic level-up notifications
 Existing celebration settings remain unchanged. Give the bot Attach Files in the celebration channel; Embed Links is recommended. Every eligible celebration now includes an original amethyst PNG showing the newly reached level. Members can choose /realm celebrations mode:Share full public rank cards to also share their message and voice ranks, levels and XP progress. Existing public/default preferences show only the newly reached level, and private preferences still suppress all announcements. No historical announcements are replayed. Text-only announcements remain available if attachments are unavailable.
+
+
+## v1.7 - Member rank lookup
+Use /realm rank with an optional member. Omit it to view your own detailed rank card. Select a current human member to privately view their message and voice ranks and levels in this server. Other members' exact XP is shown only when they choose Share full public rank cards in /realm celebrations; raw message counts and voice minutes remain private to the member themselves. Members who opt out of activity tracking and those with no stored record cannot be looked up. Lookups never create records or share data across servers.

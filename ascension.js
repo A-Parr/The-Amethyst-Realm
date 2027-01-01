@@ -44,10 +44,24 @@ export function installAscension(store){
   if(n==='add'){await g.channels.fetch();if(!cosmetic(g,r))throw Error('Use a manageable cosmetic role with no server permissions or channel permission grants.');if(a.rewards(id).length>=100)throw Error('Reward limit reached.');store.run('INSERT OR IGNORE INTO level_rewards VALUES(?,?,?,?)',id,k,l,r.id);return say(i,'Level reward saved. Eligible participating members receive it when they next earn XP or run /realm-rewards sync.');}
   store.run('DELETE FROM level_rewards WHERE g=? AND kind=? AND level=? AND role=?',id,k,l,r.id);return say(i,'Reward rule removed. Existing roles were not removed.');
  }
- async function rank(i){const p=a.rank(i.guildId,i.user.id);if(!p)return say(i,'Tracking is off. Use /realm tracking to opt in.');const name=i.member?.displayName||i.user.username;
-  const e=new EmbedBuilder().setColor(0x9465c9).setTitle('Amethyst activity • '+name).setDescription('Text level '+level(p.text_xp)+' • '+p.text_xp+' XP • rank #'+p.textRank+' • '+p.messages+' messages\nVoice level '+level(p.voice_xp)+' • '+p.voice_xp+' XP • rank #'+p.voiceRank+' • '+p.minutes+' minutes');
+ async function rank(i){
+  const target=i.options.getUser('member')||i.user,other=target.id!==i.user.id;
+  if(target.bot)return say(i,'Choose a human member.');
+  // A selected user must be a current member of this server.
+  const member=other?i.options.getMember('member'):i.member;
+  if(other&&!member)return say(i,'Choose a current member of this server.');
+  const p=a.rankView(i.guildId,i.user.id,target.id);
+  if(!p)return say(i,other?'No available activity ranking for that member.':'Tracking is off. Use /realm tracking to opt in.');
+  const name=member?.displayName||member?.nick||target.username;
+  const rankOnly=p.detail==='rank-only';
+  const detail=(kind)=>{const text=kind==='Text',xp=text?p.text_xp:p.voice_xp,l=rankOnly?(text?p.textLevel:p.voiceLevel):level(xp),r=text?p.textRank:p.voiceRank;
+   return kind+' level '+l+' • rank #'+r+(rankOnly?'':' • '+xp+' XP')+(p.detail==='self'?' • '+(text?p.messages+' messages':p.minutes+' minutes'):'');};
+  const description=detail('Text')+'\n'+detail('Voice');
+  if(!i.appPermissions?.has(P.EmbedLinks))return say(i,'Amethyst activity • '+name+'\n'+description);
+  const e=new EmbedBuilder().setColor(0x9465c9).setTitle('Amethyst activity • '+name).setDescription(description);
   if(!i.appPermissions?.has(P.AttachFiles))return i.reply({embeds:[e],...ep});
-  try{const png=renderRankCard({...p,name});e.setImage('attachment://amethyst-rank.png');return i.reply({embeds:[e],files:[{attachment:png,name:'amethyst-rank.png'}],...ep});}catch{return i.reply({embeds:[e],...ep});}
+  let png;try{png=renderRankCard({...p,name});}catch{return i.reply({embeds:[e],...ep});}
+  e.setImage('attachment://amethyst-rank.png');return i.reply({embeds:[e],files:[{attachment:png,name:'amethyst-rank.png'}],...ep});
  }
  async function progression(i,n){const g=i.guildId,u=i.user.id,p=store.player(g,u);
   if(n==='evolve'){const x=a.evolve(g,u);return say(i,'✨ '+creatures[p.creature].name+' evolved into its '+x.name+' form! Power and guard increased.');}

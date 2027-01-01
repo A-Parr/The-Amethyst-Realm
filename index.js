@@ -45,7 +45,7 @@ sub(realm,'inventory','View your collected items');
 sub(realm,'market','View server reward roles');
 sub(realm,'redeem','Redeem a server reward role',s=>str(s,'name','Exact reward name'));
 sub(realm,'tracking','Manage your activity privacy',s=>choice(s,'mode','Choose your tracking preference',[['Opt in','on'],['Opt out and erase activity','off'],['Follow server default','default'],['Check status','status']]));
-sub(realm,'rank','View your text and voice stats');
+sub(realm,'rank','View text and voice ranks for yourself or a member',s=>usr(s,'member',false));
 sub(realm,'leaderboard','View participating community activity',s=>choice(s,'type','Ranking type',[['Text','text_xp'],['Voice','voice_xp']]));
 sub(realm,'duel','Invite another member to a friendly contest',s=>usr(s));
 sub(realm,'evolution','See your familiar evolution and next stage');
