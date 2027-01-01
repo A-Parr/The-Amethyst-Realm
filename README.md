@@ -1,4 +1,4 @@
-# The Amethyst Realm v1.1 — Multi-server edition
+# The Amethyst Realm v1.2 — The Guardian Expansion
 An original fantasy community Discord bot for Mama Bear's Server. It combines familiar adventures, virtual economy, opt-in activity stats, minigames, role rewards and selected staff features. It is independent of other bots. All shards are fictional and never redeemable for cash.
 
 ## Upgrade an existing deployment (recommended)
@@ -15,7 +15,7 @@ Existing v1.0 database records are preserved; the schema and /data/realm.sqlite 
 2. Create a new GitHub repository and upload the **contents** of this package, including package.json and railway.toml. Do not upload .env or node_modules.
 3. In Railway create a service from the repository. Set variables DISCORD_TOKEN (your token), GUILD_ID (Discord server ID), DATA_DIR=/data. Attach a persistent volume mounted at /data. Use one replica with Node 22.13+.
 4. In Discord Developer Portal Installation choose Guild Install, scopes bot and applications.commands. Grant View Channels, Send Messages, Embed Links, Read Message History. Manage Roles (only if using roles), Manage Channels (slow mode), Moderate Members (timeouts). Do not grant Administrator.
-5. Invite it to your guild and deploy. Logs should show Realm online and commands registered. Commands register separately in each server allowed by GUILD_ID and GUILD_IDS. No privileged intent is required; message contents are not read.
+5. Invite it to your guild and deploy. Logs should show Realm online and commands registered. Commands register separately in each server allowed by GUILD_ID and GUILD_IDS. No privileged intent is required for existing features; optional security intents are documented below.
 6. For role features, put the bot above only the intended low-privilege roles. Configure temporary and quarantine roles yourself before using the commands. Quarantine only assigns the specified role; Discord channel overrides and remaining roles determine actual access. Test the role with a test account first. Never use roles granting access to staff-only or private areas as market rewards.
 7. If desired, configure an existing private text channel using /realm-admin log-channel. Keep case records and the SQLite database restricted to authorized staff.
 8. Do not run this bot's moderation/giveaway workflows against an existing giveaway or cases created by your other bots. They are independent.
@@ -48,4 +48,29 @@ Run npm install, npm test, npm run check. Copy .env.example to .env for local te
 Core automated checks cover economy, cooldowns, opt-in activity and duration parsing. Discord connection, permissions, live interaction behavior, and actual Railway volume mounting need a real test guild and deployment.
 
 ## Scope
-This is v1.1, not an exact reimplementation of another bot: no external website/dashboard, localization, automated raid detection, premium membership, status-based roles, advanced ban/evidence tools, or game-specific artwork. Staff commands supplement existing moderation bots.
+This is v1.2, not an exact reimplementation of another bot: no external website/dashboard, localization, automated raid detection, premium membership, status-based roles, advanced ban/evidence tools, or game-specific artwork. Staff commands supplement existing moderation bots.
+
+## v1.2 — The Guardian Expansion (security)
+Upgrade by uploading the contents of this archive to the existing GitHub repository. Preserve DISCORD_TOKEN, GUILD_ID, GUILD_IDS, DATA_DIR and the existing /data volume. New tables are additive; existing player balances, levels, inventories and server settings remain untouched. Both security modules start **off** per server to avoid conflicting with Watchtower. Only server owners may change protection, trusted-account lists, and locks; administrators may view status and incident logs.
+
+### Permissions and optional Gateway intents
+Give the bot View Audit Log for anti-nuke; for optional automatic anti-nuke role containment, grant Manage Roles and place it above roles it is authorized to manage. For optional automatic raid spam timeout, grant Moderate Members. No Administrator permission is necessary for the bot. In the private security channel give View Channel, Send Messages, Embed Links. For a manual channel lock the bot also needs Manage Roles there. Neither a bot nor its role can control the guild owner, managed roles, equal/higher roles, or every permission override.
+
+For join burst detection, enable **Server Members Intent** in Discord Developer Portal > Bot, then add Railway variable SECURITY_MEMBER_INTENT=true. For identical message and invite link detection, enable **Message Content Intent** in the portal, then add SECURITY_CONTENT_INTENT=true. Leave either variable absent or false if that corresponding intent is not enabled. Unauthorized privileged intents can prevent the bot from connecting. Audit log events use the non-privileged Guild Moderation intent. Message-rate and mention monitoring can operate without the optional intents. No message text or audio is stored; the duplicate checker uses temporary in-memory hashes.
+
+### Configure separately in each server
+1. Create a private staff-only security alerts text channel (deny View Channel for @everyone; grant the bot access).
+2. As server owner, run /realm-security setup channel:#security-alerts.
+3. /realm-security antinuke mode:Alert only (recommended)
+4. /realm-security antiraid mode:Alert only (recommended)
+5. /realm-security status to check permissions and enabled intents. /realm-security logs lists recent incidents.
+6. Use /realm-security thresholds if needed: audit=3 per 60 sec, joins=8 per 60 sec, spam=8 per 10 sec, mentions=8 by default. A new-account cluster is also detected when at least half the join threshold, minimum 3, are less than 24 hours old.
+7. /realm-security whitelist action:Add member:ACCOUNT exempts deliberately trusted accounts. Owner and Realm itself are always exempt. Be careful: a trusted account cannot be automatically contained.
+8. Only after reviewing normal traffic and avoiding conflict with other bots, optionally opt in to Automatic containment for each module.
+
+### Responses and limitations
+* Anti-nuke counts audit-log identified actions by executor: channel/role creation or deletion, bans/kicks, webhook creation/deletion, bot additions, server/role/member role/overwrite changes. Automatic role removal requires the configured threshold of **destructive** audit events by the same non-exempt actor. It removes only that actor's manageable privileged roles. It does not ban, kick, attempt to change the owner, grant permissions back automatically or restore deleted resources. Legitimate mass maintenance can trigger alerts; test in alert-only first.
+* Anti-raid alerts on join surges, new-account clusters, message floods, mass mentions, duplicate text and Discord invite links (where intents are enabled). Invites and young accounts are not necessarily malicious. Automatic containment is a 5-minute timeout for sustained message flooding only, if the member is moderatable and not exempt. It never auto-bans or quarantines all new members.
+* /realm-security lockdown channel:CHANNEL saves the existing @everyone Send Messages state then denies it in that single selected text channel. /realm-security unlock channel:CHANNEL restores the saved tri-state permission without changing other permissions. Explicit role/member permissions may bypass this lock. This is not a full-guild lockdown; do not lock access to support channels. Existing /realm-admin quarantine remains available for manually configured restricted roles.
+* Alerts are persisted, scoped to each server, and rate limited. Detection windows are in memory and reset on restart. An unavailable private alert channel prevents delivery; records remain visible via /realm-security logs. No automatic URL reputation checking or full backup/restore. Never run two bots in automatic containment for the same event without testing, and whitelist only if appropriate.
+* Local tests cover detection windows, deduplication, exemptions, per-guild incidents/settings, and restoration state. Test live Discord permission hierarchy and intents in a test guild before enabling automatic containment.

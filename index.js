@@ -1,4 +1,5 @@
 import 'dotenv/config';
+import {securityCommand,installSecurity} from './security.js';
 import { Client,GatewayIntentBits,SlashCommandBuilder,PermissionFlagsBits,EmbedBuilder,ActionRowBuilder,ButtonBuilder,ButtonStyle,ModalBuilder,TextInputBuilder,TextInputStyle,MessageFlags,Events } from 'discord.js';
 import {mkdirSync} from 'node:fs';
 import {join} from 'node:path';
@@ -9,7 +10,12 @@ if(!token)throw Error('Set DISCORD_TOKEN in environment variables.');
 const guildIds=parseGuildIds(process.env.GUILD_ID,process.env.GUILD_IDS);
 const dir=process.env.DATA_DIR||'./data';mkdirSync(dir,{recursive:true});const store=openStore(join(dir,'realm.sqlite'));
 const {player,set,run,get,all,setting}=store;
-const client=new Client({intents:[GatewayIntentBits.Guilds,GatewayIntentBits.GuildMessages,GatewayIntentBits.GuildVoiceStates]});
+const memberIntent=process.env.SECURITY_MEMBER_INTENT==='true',contentIntent=process.env.SECURITY_CONTENT_INTENT==='true';
+const intents=[GatewayIntentBits.Guilds,GatewayIntentBits.GuildMessages,GatewayIntentBits.GuildVoiceStates,GatewayIntentBits.GuildModeration];
+if(memberIntent)intents.push(GatewayIntentBits.GuildMembers);
+if(contentIntent)intents.push(GatewayIntentBits.MessageContent);
+const client=new Client({intents});
+const security=installSecurity(client,store,guildIds,{memberIntent,contentIntent});
 const ep={flags:MessageFlags.Ephemeral}, color=0x9465c9;
 const embed=(title,description)=>new EmbedBuilder().setColor(color).setTitle(title).setDescription(description);
 const reply=(i,title,desc,priv=true)=>i.reply({embeds:[embed(title,desc)],...(priv?ep:{})});
@@ -170,7 +176,7 @@ async function registerGuild(id){
  registering.add(id);
  try{
   const guild=await client.guilds.fetch(id);
-  await guild.commands.set([realm.toJSON(),admin.toJSON(),play.toJSON()]);
+  await guild.commands.set([realm.toJSON(),admin.toJSON(),play.toJSON(),securityCommand.toJSON()]);
   console.log('Realm commands registered for guild '+id+' ('+guild.name+').');
   return true;
  }catch(e){
@@ -187,7 +193,7 @@ client.on(Events.MessageCreate,m=>{if(guildIds.has(m.guildId)&&!m.author.bot){tr
 client.on(Events.InteractionCreate,async i=>{
  if(!guildIds.has(i.guildId))return;
  try{if(i.isChatInputCommand()){
- const n=i.options.getSubcommand();if(i.commandName==='realm')await handleRealm(i,n);else if(i.commandName==='realm-admin')await handleAdmin(i,n);else if(i.commandName==='realm-play')await startGame(i,n);
+ const n=i.options.getSubcommand();if(i.commandName==='realm')await handleRealm(i,n);else if(i.commandName==='realm-admin')await handleAdmin(i,n);else if(i.commandName==='realm-play')await startGame(i,n);else if(i.commandName==='realm-security')await security.command(i);
  }else if(i.isButton()||i.isModalSubmit())await handleComponent(i);
  }catch(e){console.error(e);const content='⚠️ '+(e.message||'Something went wrong.').slice(0,500);try{if(i.deferred)await i.editReply({content});else if(i.replied)await i.followUp({content,...ep});else await i.reply({content,...ep});}catch(err){console.error(err);}}
 });
