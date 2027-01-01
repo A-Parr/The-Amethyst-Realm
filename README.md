@@ -129,3 +129,7 @@ Create a text channel named #level-up-celebrations (and optionally #realm-rankin
 Text and voice levels are separate. Milestones are 5, 10, 20, 30 and 50. A single announcement groups all milestones crossed in an XP award; no historical levels are announced. No notification mentions are sent. Members who opt out of activity tracking cannot receive public celebrations. Private celebration preferences have no effect on tracked XP or reward roles. Automatic mode can be enabled separately per server; opt-in mode is recommended for support communities. Announcements are best effort and are not replayed after failures or restarts.
 
 No changes to Railway variables, token or storage volume are needed.
+
+
+## v1.6 - Graphic level-up notifications
+Existing celebration settings remain unchanged. Give the bot Attach Files in the celebration channel; Embed Links is recommended. Every eligible celebration now includes an original amethyst PNG showing the newly reached level. Members can choose /realm celebrations mode:Share full public rank cards to also share their message and voice ranks, levels and XP progress. Existing public/default preferences show only the newly reached level, and private preferences still suppress all announcements. No historical announcements are replayed. Text-only announcements remain available if attachments are unavailable.

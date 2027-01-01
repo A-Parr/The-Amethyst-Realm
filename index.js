@@ -53,7 +53,7 @@ sub(realm,'evolve','Evolve your familiar using adventure levels and shards');
 sub(realm,'quests','View daily quests');
 sub(realm,'quest-claim','Collect completed quest rewards');
 sub(realm,'achievements','View your achievement progress');
-sub(realm,'celebrations','Choose public or private level celebrations',s=>choice(s,'mode','Celebration privacy',[['Allow public celebrations','public'],['Keep celebrations private','private'],['Follow server default','default'],['Check status','status']]));
+sub(realm,'celebrations','Choose public or private level celebrations',s=>choice(s,'mode','Celebration privacy',[['Allow public celebrations','public'],['Share full public rank cards','card'],['Keep celebrations private','private'],['Follow server default','default'],['Check status','status']]));
 const admin=new SlashCommandBuilder().setName('realm-admin').setDescription('Configure the realm and run staff tools').setDefaultMemberPermissions(PermissionFlagsBits.ManageGuild);
 admin.addSubcommandGroup(g=>g.setName('tracking').setDescription('Manage the server activity tracking default')
  .addSubcommand(s=>s.setName('enable').setDescription('Enable automatic activity tracking and post a privacy notice')

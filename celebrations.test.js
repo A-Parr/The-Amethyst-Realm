@@ -43,3 +43,14 @@ test('separate server configuration, no retroactive messages, disable retains me
  c.disable('two');assert.equal(c.event('two','u','text',90,100),null);assert.equal(c.preference('two','u'),'public');
  c.configure('two','c','all','opt-in');assert.equal(c.event('two','u','text',90,100).channel,'c');
 });
+
+test('detailed public cards require explicit per-server consent and remain subject to tracking',()=>{
+ const s=openStore(),c=openCelebrations(s);
+ for(const g of ['one','two']){s.setTrackingDefault(g,true);c.configure(g,'chan','all','automatic');}
+ c.setPreference('one','u','card');
+ assert.equal(c.preference('one','u'),'card');
+ assert.equal(c.preference('two','u'),'default');
+ assert.ok(c.event('one','u','voice',90,100));
+ c.setPreference('one','u','public');assert.equal(c.preference('one','u'),'public');
+ c.setPreference('one','u','card');s.setTracking('one','u','off');assert.equal(c.event('one','u','voice',90,100),null);
+});

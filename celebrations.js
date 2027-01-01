@@ -1,5 +1,6 @@
 import {ChannelType,PermissionFlagsBits as P,EmbedBuilder,MessageFlags} from 'discord.js';
 import {openCelebrations} from './celebration-core.js';
+import {renderRankCard} from './rank-card.js';
 
 const ep={flags:MessageFlags.Ephemeral,allowedMentions:{parse:[]}};
 const channels=[ChannelType.GuildText,ChannelType.GuildAnnouncement];
@@ -27,8 +28,23 @@ export function installCelebrations(store,client){
      const milestone=e.reached.length?'\nMilestone'+(e.reached.length>1?'s':'')+': **'+e.reached.join(', ')+'**.':'';
      const desc='<@'+e.u+'> reached **'+type+' Level '+e.to+'**!'+milestone+'\nCongratulations on your progress in the realm!';
      const embed=new EmbedBuilder().setColor(e.reached.length?0xe6bb73:0x9465c9).setTitle(title).setDescription(desc);
-     // Fall back to regular text if Embed Links is not granted.
-     await ch.send({...((ch.permissionsFor(ch.guild.members.me)?.has(P.EmbedLinks))?{embeds:[embed]}:{content:'**'+title+'**\n'+desc}),allowedMentions:{parse:[]}});
+     const perms=ch.permissionsFor(ch.guild.members.me);
+     const canEmbed=perms?.has(P.EmbedLinks);
+     const payload={...(canEmbed?{embeds:[embed]}:{content:'**'+title+'**\n'+desc}),allowedMentions:{parse:[]}};
+     if(perms?.has(P.AttachFiles)){
+      try{
+       const m=ch.guild.members.cache.get(e.u);
+       const name=m?.displayName||client.users.cache.get(e.u)?.username||'Realm member';
+       const fullCard=c.preference(g,e.u)==='card';
+       const p=fullCard?store.player(g,e.u):{};
+       const stats=fullCard?{text_xp:p.text_xp,voice_xp:p.voice_xp,textRank:1+store.activeCountAbove(g,'text_xp',p.text_xp),voiceRank:1+store.activeCountAbove(g,'voice_xp',p.voice_xp)}:{};
+       const png=renderRankCard({name,...stats,celebration:e,fullCard});
+       payload.files=[{attachment:png,name:'amethyst-level-up.png',description:fullCard?'Level-up card with message and voice levels, progress and ranks':'Level-up celebration card'}];
+       if(canEmbed)embed.setImage('attachment://amethyst-level-up.png');
+      }catch(err){console.warn('Realm celebration graphic failed:',err.message);}
+     }
+     if(!c.eligible(g,e.u)||c.config(g).channel!==e.channel)continue;
+     await ch.send(payload);
     }catch(err){console.warn('Realm celebration failed:',err.message);}
    }
   }finally{q.working=false;if(!q.items.length)queue.delete(g);}
@@ -36,7 +52,7 @@ export function installCelebrations(store,client){
  async function member(i){
   const g=i.guildId,u=i.user.id,mode=i.options.getString('mode');
   if(mode!=='status')c.setPreference(g,u,mode);
-  const label={default:'Follow server celebration default',public:'Allow public level celebrations',private:'Keep level celebrations private'}[c.preference(g,u)];
+  const label={default:'Follow server celebration default',public:'Allow public level celebrations',card:'Share full public rank cards (message and voice XP, levels and ranks)',private:'Keep level celebrations private'}[c.preference(g,u)];
   return i.reply({content:'**Level celebration privacy**\nPreference: '+label+'\nPublic celebrations: '+(c.eligible(g,u)?'ON':'OFF')+'\nYour activity tracking and XP are unchanged by this setting.',...ep});
  }
  async function admin(i,n){
@@ -51,7 +67,7 @@ export function installCelebrations(store,client){
   changes.add(g);
   try{
    await i.deferReply(ep);
-   await ch.send({content:'**The Amethyst Realm: Level Celebrations**\n'+(mode==='all'?'New message and voice levels':'Milestones at levels 5, 10, 20, 30 and 50')+' can be celebrated here. '+(visibility==='automatic'?'Members who participate in activity tracking will be included by default.':'Only members who choose public celebrations will be included.')+' Use `/realm celebrations` to choose public or private announcements at any time. This does not change your XP or activity tracking. Announcements do not ping members.',allowedMentions:{parse:[]}});
+   await ch.send({content:'**The Amethyst Realm: Level Celebrations**\n'+(mode==='all'?'New message and voice levels':'Milestones at levels 5, 10, 20, 30 and 50')+' can be celebrated here. '+(visibility==='automatic'?'Members who participate in activity tracking will be included by default.':'Only members who choose public celebrations will be included.')+' Use `/realm celebrations` to choose public or private announcements at any time. This does not change your XP or activity tracking. Announcements do not ping members. Choose Share full public rank cards in /realm celebrations to include both message and voice XP progress and ranks; otherwise the image only shows the newly reached level.',allowedMentions:{parse:[]}});
    c.configure(g,ch.id,mode,visibility);
    return i.editReply('Level celebrations enabled in <#'+ch.id+'>.');
   }finally{changes.delete(g);}

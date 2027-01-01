@@ -17,10 +17,10 @@ export function openCelebrations(s){
  const disable=g=>s.setting(g,'celebration_channel','');
  const preference=(g,u)=>s.get('SELECT mode FROM celebration_preferences WHERE g=? AND u=?',g,u)?.mode||'default';
  const setPreference=(g,u,mode)=>{
-  if(!['public','private','default'].includes(mode))throw Error('Invalid celebration preference.');
+  if(!['public','card','private','default'].includes(mode))throw Error('Invalid celebration preference.');
   s.run('INSERT INTO celebration_preferences VALUES(?,?,?) ON CONFLICT(g,u) DO UPDATE SET mode=excluded.mode',g,u,mode);
  };
- const eligible=(g,u)=>{const p=preference(g,u),c=config(g);return Boolean(c.channel&&s.isTracking(g,u)&&(p==='public'||(p==='default'&&c.visibility==='automatic')));};
+ const eligible=(g,u)=>{const p=preference(g,u),c=config(g);return Boolean(c.channel&&s.isTracking(g,u)&&(p==='public'||p==='card'||(p==='default'&&c.visibility==='automatic')));};
  const event=(g,u,kind,before,after)=>{
   if(!['text','voice'].includes(kind)||!eligible(g,u))return null;
   const c=config(g),cross=levelCrossing(before,after,c.mode);
