@@ -74,3 +74,29 @@ For join burst detection, enable **Server Members Intent** in Discord Developer 
 * /realm-security lockdown channel:CHANNEL saves the existing @everyone Send Messages state then denies it in that single selected text channel. /realm-security unlock channel:CHANNEL restores the saved tri-state permission without changing other permissions. Explicit role/member permissions may bypass this lock. This is not a full-guild lockdown; do not lock access to support channels. Existing /realm-admin quarantine remains available for manually configured restricted roles.
 * Alerts are persisted, scoped to each server, and rate limited. Detection windows are in memory and reset on restart. An unavailable private alert channel prevents delivery; records remain visible via /realm-security logs. No automatic URL reputation checking or full backup/restore. Never run two bots in automatic containment for the same event without testing, and whitelist only if appropriate.
 * Local tests cover detection windows, deduplication, exemptions, per-guild incidents/settings, and restoration state. Test live Discord permission hierarchy and intents in a test guild before enabling automatic containment.
+
+## v1.3 Ascension Expansion
+
+Upgrade the existing GitHub repository with the files from this package; keep your existing Railway service, variables, and mounted /data volume. Startup adds new tables without replacing the existing player or security tables. The existing guild allowlist still applies. You do not need a second token.
+
+### Member commands
+- /realm rank: private graphical PNG with text and voice ranks, XP and progress bars (falls back to text without Attach Files).
+- /realm evolution: view current familiar stage and next requirements.
+- /realm evolve: upgrade your current familiar using adventure XP levels and virtual shards. Stages: Awakened (level 3, 50 shards), Radiant (level 6, 125), Ascended (level 10, 250).
+- /realm quests: view daily quests, resetting at midnight UTC.
+- /realm quest-claim: claim completed quests once per day.
+- /realm achievements: view six cumulative achievements. Progress counts new actions after installing v1.3.
+- /realm-rewards list and /realm-rewards sync: browse and collect eligible optional activity roles.
+
+### Owner-only level rewards
+Create a cosmetic role in Discord, place it below the bot, and leave all role permissions and channel permission grants off. The bot needs Manage Roles. Use /realm-rewards add with type Text or Voice, level, and role. Opted-in members get eligible roles when they earn XP or run /realm-rewards sync. /realm-rewards remove removes the rule, not already awarded roles.
+
+### Owner-only structural backup and recovery
+- /realm-backup create: manually save a snapshot of roles, categories and channels.
+- /realm-backup list: obtain a saved ID.
+- /realm-backup download id: privately export JSON, including permission metadata.
+- /realm-backup preview id: review missing recoverable objects.
+- /realm-backup restore id confirm:RECOVER: owner-confirmed recovery in batches of up to 15 attempts. Manage Roles and Manage Channels are required.
+- /realm-backup delete id confirm:DELETE: deletes that snapshot only.
+
+Snapshots are separate per server (up to ten), stored in the persistent volume. Keep downloaded copies outside Railway. This is not a backup of chat messages, bot data, members or role assignments, and it is not an automatic rollback. Recovery creates missing roles with no permissions and missing supported channels with @everyone denied View Channel. Existing channels and roles are never overwritten. Announcement channels recover as text; unsupported channel types are skipped. Server owners must review all permissions, hierarchy and assignments manually. Keep alert-only security settings until tested.

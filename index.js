@@ -1,5 +1,6 @@
 import 'dotenv/config';
 import {securityCommand,installSecurity} from './security.js';
+import {installAscension,rewardCommand,backupCommand} from './ascension.js';
 import { Client,GatewayIntentBits,SlashCommandBuilder,PermissionFlagsBits,EmbedBuilder,ActionRowBuilder,ButtonBuilder,ButtonStyle,ModalBuilder,TextInputBuilder,TextInputStyle,MessageFlags,Events } from 'discord.js';
 import {mkdirSync} from 'node:fs';
 import {join} from 'node:path';
@@ -16,6 +17,7 @@ if(memberIntent)intents.push(GatewayIntentBits.GuildMembers);
 if(contentIntent)intents.push(GatewayIntentBits.MessageContent);
 const client=new Client({intents});
 const security=installSecurity(client,store,guildIds,{memberIntent,contentIntent});
+const asc=installAscension(store);
 const ep={flags:MessageFlags.Ephemeral}, color=0x9465c9;
 const embed=(title,description)=>new EmbedBuilder().setColor(color).setTitle(title).setDescription(description);
 const reply=(i,title,desc,priv=true)=>i.reply({embeds:[embed(title,desc)],...(priv?ep:{})});
@@ -44,6 +46,11 @@ sub(realm,'tracking','Opt in or out of activity tracking',s=>choice(s,'mode','En
 sub(realm,'rank','View your text and voice stats');
 sub(realm,'leaderboard','View opted-in community activity',s=>choice(s,'type','Ranking type',[['Text','text_xp'],['Voice','voice_xp']]));
 sub(realm,'duel','Invite another member to a friendly contest',s=>usr(s));
+sub(realm,'evolution','See your familiar evolution and next stage');
+sub(realm,'evolve','Evolve your familiar using adventure levels and shards');
+sub(realm,'quests','View daily quests');
+sub(realm,'quest-claim','Collect completed quest rewards');
+sub(realm,'achievements','View your achievement progress');
 const admin=new SlashCommandBuilder().setName('realm-admin').setDescription('Configure the realm and run staff tools').setDefaultMemberPermissions(PermissionFlagsBits.ManageGuild);
 sub(admin,'xp-rate','Set activity XP per eligible minute',s=>num(choice(s,'type','Activity type',[['Text','text_rate'],['Voice','voice_rate']]),'amount','XP',1,100));
 sub(admin,'shards','Adjust a player balance',s=>num(choice(usr(s),'action','Adjustment',[['Give','give'],['Remove','remove']]),'amount','Shards'));
@@ -95,11 +102,11 @@ async function finishGiveaway(x,reroll=false){
 async function handleRealm(i,n){
  const g=i.guildId,u=i.user.id,p=player(g,u),s=k=>i.options.getString(k),member=()=>i.options.getUser('member');
  switch(n){
- case 'help':return reply(i,'🔮 Welcome to The Amethyst Realm','Choose a magical familiar, explore, earn virtual shards and visit the merchant.\n**Adventure:** /realm familiar, explore, rest, daily, profile\n**Economy:** /realm wallet, gift, merchant, buy, use, inventory, market, redeem\n**Activity (optional):** /realm tracking, rank, leaderboard\n**Games:** /realm-play • **Friendly contests:** /realm duel\nShards have no real-world monetary value.');
+ case 'help':return reply(i,'🔮 Welcome to The Amethyst Realm','Choose a magical familiar, explore, earn virtual shards and visit the merchant.\n**Adventure:** /realm familiar, explore, rest, daily, profile\n**Economy:** /realm wallet, gift, merchant, buy, use, inventory, market, redeem\n**Activity (optional):** /realm tracking, rank, leaderboard\n**Games:** /realm-play • **Friendly contests:** /realm duel\n**Ascension:** /realm evolution, evolve, quests, quest-claim, achievements; /realm-rewards list, sync.\nShards have no real-world monetary value.');
  case 'familiar':set(g,u,'creature',s('creature'));return reply(i,'Familiar bonded',creatures[s('creature')].emoji+' '+creatures[s('creature')].name+' is your adventure companion!');
  case 'profile':return reply(i,'Your adventure profile',(creatures[p.creature]?.name||'No familiar yet')+'\nLevel '+level(p.xp)+' • '+p.xp+'/'+nextXP(p.xp)+' XP\nHealth '+p.health+'/10\n💎 '+p.gems+' shards');
- case 'explore':{const r=store.explore(g,u);return reply(i,'🌿 '+r.e.name,(r.success?'You discovered '+r.e.target+'!':'You explored carefully and returned with a small discovery.')+'\n+'+r.xp+' XP • +'+r.gems+' shards');}
- case 'daily':store.claim(g,u);return reply(i,'Daily gift','You received 30 amethyst shards.');
+ case 'explore':{const r=store.explore(g,u);asc.a.record(g,u,'explore');return reply(i,'🌿 '+r.e.name,(r.success?'You discovered '+r.e.target+'!':'You explored carefully and returned with a small discovery.')+'\n+'+r.xp+' XP • +'+r.gems+' shards');}
+ case 'daily':store.claim(g,u);asc.a.record(g,u,'daily');return reply(i,'Daily gift','You received 30 amethyst shards.');
  case 'rest':set(g,u,'health',10);return reply(i,'A quiet respite','Your familiar is fully rested.');
  case 'wallet':return reply(i,'Your wallet','💎 '+p.gems+' virtual shards');
  case 'gift':{const t=member();if(t.bot)throw Error('Choose a human member.');store.transfer(g,u,t.id,i.options.getInteger('amount'));return reply(i,'Gift delivered','Your shards have been transferred.');}
@@ -110,7 +117,8 @@ async function handleRealm(i,n){
  case 'market':return reply(i,'Community market',all('SELECT name,cost FROM shop WHERE g=? ORDER BY cost LIMIT 30',g).map(x=>x.name+' • '+x.cost+' shards').join('\n')||'No rewards are listed yet.');
  case 'redeem':{await i.deferReply(ep);const x=get('SELECT * FROM shop WHERE g=? AND name=?',g,s('name'));if(!x)throw Error('Reward not found.');const r=await i.guild.roles.fetch(x.role),m=await i.guild.members.fetch(u);if(!r)throw Error('Reward role no longer exists.');const fake={...i,guild:i.guild,user:i.guild.ownerId===u?i.user:{id:i.guild.ownerId},member:i.member};ensureRole(fake,r,null,true);if(m.roles.cache.has(r.id))throw Error('You already have this role.');store.tx(()=>{const balance=player(g,u).gems;if(balance<x.cost)throw Error('Not enough shards.');set(g,u,'gems',balance-x.cost);});try{await m.roles.add(r,'Realm market reward');}catch(e){set(g,u,'gems',player(g,u).gems+x.cost);throw e;}return i.editReply('Redeemed '+x.name+'!');}
  case 'tracking':{const on=s('mode')==='on';if(!on){for(const k of ['text_xp','voice_xp','minutes','messages','last_text'])set(g,u,k,0);}set(g,u,'tracking',on?1:0);return reply(i,'Activity privacy',on?'Opted in. Message counts and eligible voice minutes earn XP. No message text is stored.':'Opted out; your recorded activity has been erased.');}
- case 'rank':return reply(i,'Your activity',p.tracking?'Text level '+level(p.text_xp)+' • '+p.text_xp+' XP • '+p.messages+' messages\nVoice level '+level(p.voice_xp)+' • '+p.voice_xp+' XP • '+p.minutes+' minutes':'Tracking is off. Use /realm tracking to opt in.');
+ case 'rank':return asc.rank(i);
+ case 'evolve':case 'evolution':case 'quests':case 'quest-claim':case 'achievements':return asc.progression(i,n);
  case 'leaderboard':{const k=s('type');const a=all('SELECT u,'+k+' AS xp FROM players WHERE g=? AND tracking=1 ORDER BY xp DESC,u LIMIT 10',g);return reply(i,'Activity leaderboard',a.map((x,j)=>(j+1)+'. <@'+x.u+'> • '+x.xp+' XP').join('\n')||'No opted-in members yet.');}
  case 'duel':{const target=member();if(target.bot||target.id===u)throw Error('Choose another human member.');const id=randomUUID();sessions.set(id,{kind:'duel',owner:u,target:target.id,g,ends:Date.now()+120000});return i.reply({content:'<@'+target.id+'>, a friendly magical contest invitation from <@'+u+'>. Accept only if you want to play.',allowedMentions:{users:[target.id]},components:[row(btn('r:'+id+':accept','Accept',ButtonStyle.Success),btn('r:'+id+':decline','Decline'))]});}
  }
@@ -154,14 +162,14 @@ async function startGame(i,n){
  }
  sessions.set(id,x);return i.reply({embeds:[embed('Realm minigame',prompt)],components:board(id,x),...ep});
 }
-async function endGame(i,id,x,won,message){sessions.delete(id);if(won){const p=player(x.g,x.owner);set(x.g,x.owner,'gems',p.gems+5);}return i.update({embeds:[embed('Game complete',message+(won?'\n+5 virtual shards!':''))],components:[]});}
+async function endGame(i,id,x,won,message){sessions.delete(id);if(won){const p=player(x.g,x.owner);set(x.g,x.owner,'gems',p.gems+5);asc.a.record(x.g,x.owner,'win');}return i.update({embeds:[embed('Game complete',message+(won?'\n+5 virtual shards!':''))],components:[]});}
 async function handleComponent(i){
  if(i.customId==='give:join'){const x=get('SELECT * FROM giveaways WHERE id=? AND g=?',i.message.id,i.guildId);if(!x||x.status!=='active'||Date.now()>=x.ends)throw Error('This giveaway is closed.');if(x.role&&!i.member.roles.cache.has(x.role))throw Error('You do not have the required role.');const has=get('SELECT 1 FROM entries WHERE id=? AND u=?',x.id,i.user.id);if(has)run('DELETE FROM entries WHERE id=? AND u=?',x.id,i.user.id);else run('INSERT INTO entries VALUES(?,?)',x.id,i.user.id);return i.reply({content:has?'Entry removed.':'You are entered!',...ep});}
  const [prefix,id,k]=i.customId.split(':');if(prefix!=='r')return;
  const x=sessions.get(id);if(!x||x.g!==i.guildId||Date.now()>x.ends)throw Error('This session has expired. Start a new one.');
  if(x.kind==='duel'){if(i.user.id!==x.target)throw Error('Only the invited member can respond.');sessions.delete(id);if(k==='decline')return i.update({content:'The invitation was declined.',components:[],allowedMentions:{parse:[]}});const a=randomInt(1,21),b=randomInt(1,21);let winner=a===b?null:a>b?x.owner:x.target;if(winner)set(x.g,winner,'gems',player(x.g,winner).gems+5);return i.update({content:'✨ Friendly contest: '+a+' vs '+b+'. '+(winner?'<@'+winner+'> wins 5 shards!':'A tie!'),components:[],allowedMentions:{parse:[]}});}
  if(i.user.id!==x.owner)throw Error('Start your own game with /realm-play.');
- if(i.isModalSubmit()){if(x.kind!=='typing')throw Error('Invalid game.');const won=i.fields.getTextInputValue('answer').trim().toLowerCase()===x.phrase;sessions.delete(id);if(won)set(x.g,x.owner,'gems',player(x.g,x.owner).gems+5);return i.reply({content:won?'Correct! +5 shards.':'Not quite. The phrase was: '+x.phrase,...ep});}
+ if(i.isModalSubmit()){if(x.kind!=='typing')throw Error('Invalid game.');const won=i.fields.getTextInputValue('answer').trim().toLowerCase()===x.phrase;sessions.delete(id);if(won){set(x.g,x.owner,'gems',player(x.g,x.owner).gems+5);asc.a.record(x.g,x.owner,'win');}return i.reply({content:won?'Correct! +5 shards.':'Not quite. The phrase was: '+x.phrase,...ep});}
  if(x.kind==='typing'){return i.showModal(new ModalBuilder().setCustomId('r:'+id+':answer').setTitle('Enchanted phrase').addComponents(row(new TextInputBuilder().setCustomId('answer').setLabel('Type the phrase').setStyle(TextInputStyle.Short).setRequired(true))));}
  const q=Number(k);let prompt='';
  if(x.kind==='number'){if(q===x.answer)return endGame(i,id,x,true,'You found the number!');if(--x.attempts===0)return endGame(i,id,x,false,'The number was '+x.answer+'.');prompt=(q<x.answer?'Try higher.':'Try lower.')+' '+x.attempts+' attempts remaining.';}
@@ -176,7 +184,7 @@ async function registerGuild(id){
  registering.add(id);
  try{
   const guild=await client.guilds.fetch(id);
-  await guild.commands.set([realm.toJSON(),admin.toJSON(),play.toJSON(),securityCommand.toJSON()]);
+  await guild.commands.set([realm.toJSON(),admin.toJSON(),play.toJSON(),securityCommand.toJSON(),rewardCommand.toJSON(),backupCommand.toJSON()]);
   console.log('Realm commands registered for guild '+id+' ('+guild.name+').');
   return true;
  }catch(e){
@@ -189,11 +197,11 @@ client.once(Events.ClientReady,async c=>{
  for(const id of guildIds)await registerGuild(id);
 });
 client.on(Events.GuildCreate,g=>{if(guildIds.has(g.id))registerGuild(g.id).catch(console.error);});
-client.on(Events.MessageCreate,m=>{if(guildIds.has(m.guildId)&&!m.author.bot){try{store.trackText(m.guildId,m.author.id);}catch(e){console.error(e);}}});
+client.on(Events.MessageCreate,m=>{if(guildIds.has(m.guildId)&&!m.author.bot){try{if(store.trackText(m.guildId,m.author.id))asc.sync(m.member).catch(console.error);}catch(e){console.error(e);}}});
 client.on(Events.InteractionCreate,async i=>{
  if(!guildIds.has(i.guildId))return;
  try{if(i.isChatInputCommand()){
- const n=i.options.getSubcommand();if(i.commandName==='realm')await handleRealm(i,n);else if(i.commandName==='realm-admin')await handleAdmin(i,n);else if(i.commandName==='realm-play')await startGame(i,n);else if(i.commandName==='realm-security')await security.command(i);
+ const n=i.options.getSubcommand();if(i.commandName==='realm')await handleRealm(i,n);else if(i.commandName==='realm-admin')await handleAdmin(i,n);else if(i.commandName==='realm-play')await startGame(i,n);else if(i.commandName==='realm-security')await security.command(i);else if(i.commandName==='realm-rewards')await asc.reward(i);else if(i.commandName==='realm-backup')await asc.backup(i);
  }else if(i.isButton()||i.isModalSubmit())await handleComponent(i);
  }catch(e){console.error(e);const content='⚠️ '+(e.message||'Something went wrong.').slice(0,500);try{if(i.deferred)await i.editReply({content});else if(i.replied)await i.followUp({content,...ep});else await i.reply({content,...ep});}catch(err){console.error(err);}}
 });
@@ -204,7 +212,7 @@ async function tick(){
  for(const guildId of guildIds){
   const guild=client.guilds.cache.get(guildId);
   if(guild)for(const v of guild.voiceStates.cache.values()){const m=v.member;if(!m||m.user.bot||!v.channelId||v.channelId===guild.afkChannelId||v.selfDeaf||v.serverDeaf)continue;
-   const others=[...v.channel.members.values()].filter(a=>!a.user.bot&&!a.voice.selfDeaf&&!a.voice.serverDeaf);if(others.length>=2)store.trackVoice(guildId,m.id);}
+   const others=[...v.channel.members.values()].filter(a=>!a.user.bot&&!a.voice.selfDeaf&&!a.voice.serverDeaf);if(others.length>=2&&store.trackVoice(guildId,m.id))asc.sync(m).catch(console.error);}
  }
  for(const x of all('SELECT * FROM temporary WHERE expires<=?',Date.now())){if(!guildIds.has(x.g))continue;try{const g=await client.guilds.fetch(x.g);let m=await g.members.fetch(x.u).catch(e=>{if(e.code===10007)return null;throw e;});if(m)await m.roles.remove(x.role,'Realm temporary role expired');run('DELETE FROM temporary WHERE g=? AND u=? AND role=?',x.g,x.u,x.role);}catch(e){console.error('Temporary role expiry',e);}}
  for(const x of all("SELECT * FROM giveaways WHERE status='active' AND ends<=?",Date.now())){if(!guildIds.has(x.g))continue;try{await finishGiveaway(x);}catch(e){console.error('Giveaway finish',e);}}
